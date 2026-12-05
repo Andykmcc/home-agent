@@ -1,0 +1,29 @@
+# TrueNAS custom app "hermes". Deployed by ./deploy.sh — edit here, not in the TrueNAS UI.
+# Secrets are NOT here: Hermes reads them from /opt/data/.env on the NAS (see scripts/set-secret.sh).
+services:
+  hermes:
+    image: nousresearch/hermes-agent:v0.23.6
+    command: ["gateway", "run"]
+    restart: unless-stopped
+    # Starts as root so the image's s6 init can chown /opt/data, then drops every
+    # service to HERMES_UID/HERMES_GID (TrueNAS "apps" user).
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: [no-new-privileges=true]
+    environment:
+      HERMES_UID: "568"
+      HERMES_GID: "568"
+      TZ: America/Los_Angeles
+      # Private server with only you and the bot: answer without an @mention.
+      DISCORD_REQUIRE_MENTION: "false"
+      # Only users in DISCORD_ALLOWED_USERS (set in the NAS .env) may talk to it.
+      GATEWAY_ALLOW_ALL_USERS: "false"
+    volumes:
+      - /mnt/primary-disk/hermes/data:/opt/data
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 4096M
+    # No ports: Discord is outbound-only.

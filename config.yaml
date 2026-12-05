@@ -1,0 +1,17 @@
+# Hermes config, pushed to /mnt/primary-disk/hermes/data/config.yaml by ./deploy.sh.
+# Hermes merges this over its built-in defaults, so only overrides live here.
+#
+# To switch models: change model.default to any OpenRouter model slug
+# (https://openrouter.ai/models) and run ./deploy.sh.
+# Or, in Discord: /model openrouter:<slug>  (add --global to persist it).
+model:
+  provider: openrouter
+  default: anthropic/claude-sonnet-5.5
+
+# Shell commands run inside the Hermes container only.
+terminal:
+  backend: local
+
+# Only route to providers that don't store or train on prompts.
+provider_routing:
+  data_collection: deny
