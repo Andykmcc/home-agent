@@ -100,4 +100,4 @@ bash tests/test-nas-safety.sh     # root never follows agent-planted links; skip
 
 ## Old catalog app
 
-An earlier install from the TrueNAS catalog, `hermes-agent`, is stopped and unused. Its data is in `/mnt/.ix-apps/app_mounts/hermes-agent`. It can be deleted from **Apps** once `hermes` is working.
+An earlier install from the TrueNAS catalog, `hermes-agent`, was removed on 2026-12-04. Its data dataset, `primary-disk/ix-apps/app_mounts/hermes-agent`, was still there afterwards; this setup doesn't use it.

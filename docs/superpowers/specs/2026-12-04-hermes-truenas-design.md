@@ -67,7 +67,9 @@ catalog `hermes-agent`.
 - The container starts as root so s6 can fix ownership, then drops to 568 via
   `HERMES_UID` / `HERMES_GID`.
 - Capabilities: drop all, then add back only CHOWN, DAC_OVERRIDE, FOWNER,
-  SETGID and SETUID. `no-new-privileges` is set.
+  KILL, SETGID and SETUID. `no-new-privileges` is set. (KILL was added at
+  go-live, with Andy's OK: without it the supervisor can't signal the 568-owned
+  gateway, so every stop ended in a SIGKILL.)
 - Limits: 2 CPUs and 4 GB of memory. Restart policy: `unless-stopped`.
 - No ports are published, because Discord traffic is outbound only.
 - Timezone is `America/Los_Angeles`, so reminders fire at local time.

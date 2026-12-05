@@ -57,7 +57,7 @@ if compose is not None:
     check("GATEWAY_ALLOW_ALL_USERS=false", str(env.get("GATEWAY_ALLOW_ALL_USERS")).lower() == "false")
     check("TZ=America/Los_Angeles", env.get("TZ") == "America/Los_Angeles")
     check("cap_drop ALL", svc.get("cap_drop") == ["ALL"])
-    check("cap_add is the minimal set", sorted(svc.get("cap_add") or []) == ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"])
+    check("cap_add is the minimal set plus KILL", sorted(svc.get("cap_add") or []) == ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID"])
     check("no-new-privileges", "no-new-privileges=true" in (svc.get("security_opt") or []) or "no-new-privileges:true" in (svc.get("security_opt") or []))
 if config is not None:
     print("PASS config.yaml parses as YAML")

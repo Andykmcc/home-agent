@@ -9,7 +9,9 @@ services:
     # service to HERMES_UID/HERMES_GID (TrueNAS "apps" user).
     user: "0:0"
     cap_drop: [ALL]
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    # KILL lets the root supervisor stop the 568-owned gateway cleanly instead of
+    # Docker SIGKILLing it after 10s. It only reaches processes in this container.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
     security_opt: [no-new-privileges=true]
     environment:
       HERMES_UID: "568"
