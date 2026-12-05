@@ -182,6 +182,39 @@ def env_set(req):
     return {"ok": True}
 
 
+OK_STATES = {"connected"}
+PENDING_STATES = {"connecting", "starting", "retrying", "reconnecting", None}
+
+
+def platform_status(req):
+    """Read Hermes's gateway_state.json and decide whether every chat platform
+    connected after `since` (UTC ISO time the deploy started).
+    verdict: ok | wait (not settled yet) | fail (detail says why)."""
+    from datetime import datetime
+
+    text = safe_read(os.path.join(req["data_dir"], "gateway_state.json"))
+    if text is None:
+        return {"verdict": "wait", "detail": "no gateway state yet"}
+    try:
+        state = json.loads(text)
+        updated = datetime.fromisoformat(state["updated_at"])
+    except Exception:
+        return {"verdict": "wait", "detail": "gateway state unreadable"}
+    if updated < datetime.fromisoformat(req["since"]):
+        return {"verdict": "wait", "detail": "gateway state is from before this deploy"}
+    platforms = {k: v for k, v in (state.get("platforms") or {}).items() if k != "api_server"}
+    failed = [
+        f"{name}: {p.get('state')} - {p.get('error_message') or 'no error message'}"
+        for name, p in platforms.items()
+        if p.get("state") not in OK_STATES | PENDING_STATES or p.get("needs_attention")
+    ]
+    if failed:
+        return {"verdict": "fail", "detail": "; ".join(failed)}
+    if not platforms or any(p.get("state") in PENDING_STATES for p in platforms.values()):
+        return {"verdict": "wait", "detail": "platforms still connecting"}
+    return {"verdict": "ok", "detail": ", ".join(f"{n} connected" for n in platforms)}
+
+
 def main():
     req = json.load(sys.stdin)
     handler = {
@@ -189,6 +222,7 @@ def main():
         "config-push": config_push,
         "env-check": env_check,
         "env-set": env_set,
+        "platform-status": platform_status,
     }.get(req.get("cmd"))
     if handler is None:
         fail(1, f"unknown cmd {req.get('cmd')!r}")

@@ -2,8 +2,8 @@
 # Deploy Hermes to the TrueNAS box as the custom app "hermes". Safe to rerun.
 #   ./deploy.sh         # asks before overwriting config values changed on the NAS
 #   ./deploy.sh --yes   # overwrite without asking
-# Exit: 0 deployed and running, 2 NAS unreachable, 3 secrets missing,
-#       4 overwrite declined, 5 app not running after deploy, 6 unsafe file on NAS.
+# Exit: 0 deployed and Discord connected, 2 NAS unreachable, 3 secrets missing,
+#       4 overwrite declined, 5 app or a chat platform not running, 6 unsafe file on NAS.
 set -euo pipefail
 cd "$(dirname "$0")"
 source scripts/lib.sh
@@ -67,6 +67,7 @@ say "required secrets present"
 payload=$(python3 -c 'import json; print(json.dumps({"custom_compose_config_string": open("compose.yaml").read()}))')
 joblog=$(mktemp)
 trap 'rm -f "$joblog"' EXIT
+since=$(nas 'date -u +%Y-%m-%dT%H:%M:%SZ')   # only judge logs from this deploy
 run_job() { # run_job <description> <remote command>; payload on stdin
   local what=$1; shift
   if ! nas "$@" >"$joblog" 2>&1; then
@@ -103,3 +104,20 @@ if [[ -n $container ]]; then
   nas "sudo docker logs --tail 30 $container" 2>&1 | redact | sed 's/^/    /'
 fi
 [[ $state == RUNNING ]] || { say "app is not running; see the logs above"; exit 5; }
+
+# 6. The container can be RUNNING while a chat platform failed to connect
+#    (Hermes parks it and keeps going), so wait for Hermes's own per-platform
+#    state, written after this deploy started.
+verdict=wait detail=""
+for _ in $(seq 1 45); do
+  ps=$(python3 -c 'import json,sys; print(json.dumps({"cmd": "platform-status", "data_dir": sys.argv[1], "since": sys.argv[2]}))' \
+    "$DATA_DIR" "$since" | nas_files) || exit $?
+  verdict=$(json_field verdict <<<"$ps")
+  detail=$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("detail", ""))' <<<"$ps")
+  [[ $verdict == wait ]] || break
+  sleep 2
+done
+case $verdict in
+  ok) say "Hermes is up: $detail" ;;
+  *) say "Hermes is running but a chat platform is not connected: $(redact <<<"$detail")"; exit 5 ;;
+esac
