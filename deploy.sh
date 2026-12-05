@@ -1,21 +1,27 @@
 #!/usr/bin/env bash
 # Deploy Hermes to the TrueNAS box as the custom app "hermes". Safe to rerun.
-#   ./deploy.sh         # asks before overwriting a config.yaml edited on the NAS
+#   ./deploy.sh         # asks before overwriting config values changed on the NAS
 #   ./deploy.sh --yes   # overwrite without asking
-# Exit: 0 deployed, 2 NAS unreachable, 3 secrets missing, 4 overwrite declined.
+# Exit: 0 deployed and running, 2 NAS unreachable, 3 secrets missing,
+#       4 overwrite declined, 5 app not running after deploy, 6 unsafe file on NAS.
 set -euo pipefail
 cd "$(dirname "$0")"
 source scripts/lib.sh
 
 yes=false
 [[ ${1:-} == --yes ]] && yes=true
-MARKER="$APP_DIR/.deployed-config.sha256"
 say() { echo "==> $*"; }
+
+config_req() { # config_req <cmd>: request JSON carrying the repo's config.yaml
+  python3 -c 'import json,sys; print(json.dumps({"cmd": sys.argv[1], "data_dir": sys.argv[2],
+    "last_deployed": sys.argv[3], "repo_config": open("config.yaml").read()}))' "$1" "$DATA_DIR" "$LAST_DEPLOYED"
+}
+json_field() { python3 -c 'import json,sys; v=json.load(sys.stdin)[sys.argv[1]]; print(" ".join(v) if isinstance(v,list) else str(v).lower())' "$1"; }
 
 preflight
 say "NAS reachable ($NAS_HOST)"
 
-# 1. Dataset and data dir
+# 1. Dataset and data dir (APP_DIR is root-owned, so these paths are ours)
 if nas "sudo zfs list -H -o name $DATASET" >/dev/null 2>&1; then
   say "dataset $DATASET exists"
 else
@@ -24,32 +30,32 @@ else
 fi
 nas "sudo install -d -o 568 -g 568 -m 750 $DATA_DIR"
 
-# 2. config.yaml
-repo_hash=$(shasum -a 256 config.yaml | cut -d' ' -f1)
-nas_hash=$(nas "sudo sha256sum $DATA_DIR/config.yaml 2>/dev/null | cut -d' ' -f1" || true)
-marker_hash=$(nas "sudo cat $MARKER 2>/dev/null" || true)
+# 2. config.yaml — compare the keys this repo manages, not the bytes, so the
+#    defaults Hermes writes back into the file don't count as a change.
+status=$(config_req config-status | nas_files) || exit $?
 config_changed=false
-
-if [[ $nas_hash == "$repo_hash" ]]; then
-  say "config.yaml unchanged"
-else
-  if [[ -n $nas_hash && $nas_hash != "$marker_hash" ]]; then
-    say "config.yaml on the NAS was changed since the last deploy (e.g. /model --global):"
-    nas "sudo cat $DATA_DIR/config.yaml" | diff -u --label "NAS config.yaml" --label "repo config.yaml" - config.yaml || true
-    if ! $yes; then
-      read -rp "Overwrite NAS config.yaml with repo version? [y/N] " ans || ans=
-      [[ $ans == [yY]* ]] || { say "kept NAS config.yaml; copy what you want into the repo and rerun"; exit 4; }
-    fi
+if [[ $(python3 -c 'import json,sys; print(len(json.load(sys.stdin)["drift"]))' <<<"$status") != 0 ]]; then
+  say "config.yaml values were changed on the NAS since the last deploy (e.g. /model --global):"
+  python3 -c 'import json,sys
+for k, have, want in json.load(sys.stdin)["drift"]:
+    print(f"    {k}: NAS has {have!r}, last deployed {want!r}")' <<<"$status" | redact
+  if ! $yes; then
+    read -rp "Overwrite them with the repo's config.yaml? [y/N] " ans || ans=
+    [[ $ans == [yY]* ]] || { say "kept NAS config.yaml; copy what you want into the repo and rerun"; exit 4; }
   fi
-  nas "sudo sh -c 'cat > $DATA_DIR/config.yaml.new && chown 568:568 $DATA_DIR/config.yaml.new && chmod 640 $DATA_DIR/config.yaml.new && mv $DATA_DIR/config.yaml.new $DATA_DIR/config.yaml'" < config.yaml
+fi
+if [[ $(json_field needs_push <<<"$status") == true ]]; then
+  config_req config-push | nas_files >/dev/null || exit $?
   say "pushed config.yaml"
   config_changed=true
+else
+  say "config.yaml unchanged"
 fi
-[[ $marker_hash == "$repo_hash" ]] || echo "$repo_hash" | nas "sudo tee $MARKER >/dev/null"
 
 # 3. Secrets gate (names only, never values)
-nas "sudo test -f $ENV_PATH || sudo install -o 568 -g 568 -m 600 /dev/null $ENV_PATH"
-missing=$(nas "for n in ${REQUIRED_SECRETS[*]}; do sudo grep -qE \"^\$n=.+\" $ENV_PATH || echo \$n; done" | xargs)
+envst=$(python3 -c 'import json,sys; print(json.dumps({"cmd": "env-check", "env_path": sys.argv[1],
+  "required": sys.argv[2:]}))' "$ENV_PATH" "${REQUIRED_SECRETS[@]}" | nas_files) || exit $?
+missing=$(json_field missing <<<"$envst")
 if [[ -n $missing ]]; then
   say "missing secrets: $missing"
   echo "    set each with: scripts/set-secret.sh NAME   then rerun ./deploy.sh"
@@ -58,13 +64,13 @@ fi
 say "required secrets present"
 
 # 4. Create or update the app
-payload=$(python3 -c 'import json,sys; print(json.dumps({"custom_compose_config_string": open("compose.yaml").read()}))')
+payload=$(python3 -c 'import json; print(json.dumps({"custom_compose_config_string": open("compose.yaml").read()}))')
 joblog=$(mktemp)
 trap 'rm -f "$joblog"' EXIT
-run_job() { # run_job <description> <remote midclt args...>; payload on stdin
+run_job() { # run_job <description> <remote command>; payload on stdin
   local what=$1; shift
   if ! nas "$@" >"$joblog" 2>&1; then
-    echo "!! $what failed:"; tail -20 "$joblog"; exit 1
+    echo "!! $what failed:"; tail -20 "$joblog" | redact; exit 1
   fi
 }
 if [[ $(nas "sudo midclt call app.query '[[\"name\",\"=\",\"$APP_NAME\"]]'") == "[]" ]]; then
@@ -78,11 +84,22 @@ else
 fi
 $config_changed && say "(config.yaml changed — picked up by the redeploy)"
 
-# 5. Status
-state=$(nas "sudo midclt call app.get_instance $APP_NAME" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])')
+# 5. Wait for a settled state, then confirm it stays up (a bad token crash-loops)
+app_state() { nas "sudo midclt call app.get_instance $APP_NAME" 2>/dev/null | json_field state | tr a-z A-Z || echo UNKNOWN; }
+state=UNKNOWN
+for _ in $(seq 1 45); do
+  state=$(app_state)
+  case $state in RUNNING | CRASHED | STOPPED) break ;; esac
+  sleep 2
+done
+if [[ $state == RUNNING ]]; then
+  sleep 15
+  state=$(app_state)
+fi
 say "app state: $state"
 container=$(nas "sudo docker ps -a --filter label=com.docker.compose.project=ix-$APP_NAME --format '{{.Names}}' | head -1")
 if [[ -n $container ]]; then
   say "last 30 log lines ($container):"
-  nas "sudo docker logs --tail 30 $container" 2>&1 | sed 's/^/    /'
+  nas "sudo docker logs --tail 30 $container" 2>&1 | redact | sed 's/^/    /'
 fi
+[[ $state == RUNNING ]] || { say "app is not running; see the logs above"; exit 5; }

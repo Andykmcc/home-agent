@@ -3,7 +3,7 @@
 # shell history, or the repo.
 #   scripts/set-secret.sh NAME          # prompts with hidden input
 #   some-cmd | scripts/set-secret.sh NAME
-# Exit: 0 ok, 1 bad name/value or NAS-side error, 2 NAS unreachable.
+# Exit: 0 ok, 1 bad name/value or NAS-side refusal, 2 NAS unreachable.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
@@ -31,32 +31,12 @@ fi
 
 preflight
 
-read -r -d '' SCRIPT <<'PY' || true
-import os, sys, tempfile
-path, name, value = (sys.stdin.readline().rstrip("\n") for _ in range(3))
-d = os.path.dirname(path)
-if not os.path.isdir(d):
-    sys.exit(f"{d} does not exist yet; run ./deploy.sh first")
-lines = open(path).read().splitlines() if os.path.exists(path) else []
-out, done = [], False
-for line in lines:
-    if line.startswith(name + "="):
-        if not done:
-            out.append(f"{name}={value}")
-            done = True
-        continue
-    out.append(line)
-if not done:
-    out.append(f"{name}={value}")
-fd, tmp = tempfile.mkstemp(dir=d, prefix=".env.")
-with os.fdopen(fd, "w") as f:
-    f.write("\n".join(out) + "\n")
-os.chmod(tmp, 0o600)
-os.chown(tmp, 568, 568)
-os.replace(tmp, path)
-PY
-
-if printf '%s\n%s\n%s\n' "$ENV_PATH" "$name" "$value" | nas_py "$SCRIPT"; then
+# The value reaches python's stdin via the printf builtin, never argv.
+if printf '%s' "$value" | python3 -c '
+import json, sys
+print(json.dumps({"cmd": "env-set", "env_path": sys.argv[1], "name": sys.argv[2],
+                  "value": sys.stdin.read(), "allowed": sys.argv[3:]}))
+' "$ENV_PATH" "$name" "${SECRET_NAMES[@]}" | nas_files >/dev/null; then
   echo "set $name on NAS"
 else
   exit 1

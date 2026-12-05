@@ -47,12 +47,29 @@ expect "set secret not listed as missing" bash -c "! grep -q 'missing.*OPENROUTE
 expect "secret value never printed" bash -c "! grep -q 'testvalue999' <<<\"\$1\"" _ "$out"
 expect "app still not created" app_absent
 
-# Config edited on the NAS since last deploy: prompt, and "no" keeps the NAS copy
-nas "echo '# edited on NAS' | sudo tee -a $CONFIG >/dev/null"
+# Rewrite config.yaml on the NAS the way the agent could (open "w" keeps owner and inode).
+nas_edit() { # nas_edit <python statements using d>
+  nas "sudo python3 -c 'import yaml; p=\"$CONFIG\"; d=yaml.safe_load(open(p)); $1; open(p,\"w\").write(yaml.safe_dump(d))'"
+}
+nas_model() { nas "sudo python3 -c 'import yaml; print(yaml.safe_load(open(\"$CONFIG\"))[\"model\"][\"default\"])'"; }
+
+# Hermes-style rewrite (comments dropped, defaults added) is not a change worth asking about
+nas_edit 'd["agent"]={"max_turns": 90}; d["_config_version"]=7'
 out=$(./deploy.sh </dev/null 2>&1); rc=$?
-expect "NAS-edited config + no answer exits 4" test $rc -eq 4
-expect "shows the diff" grep -q '^-# edited on NAS' <<<"$out"
-expect "NAS edit kept" nas "sudo grep -q '# edited on NAS' $CONFIG"
+expect "Hermes-style rewrite does not prompt (reaches gate, exit 3)" test $rc -eq 3
+expect "Hermes-style rewrite not reported as changed" bash -c "! grep -q 'changed on the NAS' <<<\"\$1\"" _ "$out"
+
+# A managed value changed on the NAS (e.g. /model --global): prompt, and "no" keeps it
+nas_edit 'd["model"]["default"]="other/model-x"'
+out=$(./deploy.sh </dev/null 2>&1); rc=$?
+expect "NAS-changed model + no answer exits 4" test $rc -eq 4
+expect "names the changed key" grep -q 'model.default' <<<"$out"
+expect "NAS change kept" test "$(nas_model)" = "other/model-x"
+
+# Secret-looking values in that report are redacted
+nas_edit 'd["model"]["default"]="sk-or-v1-LEAKME0123456789"'
+out=$(./deploy.sh </dev/null 2>&1); rc=$?
+expect "secret-looking drift value is redacted" bash -c "! grep -q LEAKME <<<\"\$1\" && grep -q REDACTED <<<\"\$1\"" _ "$out"
 
 # --yes overwrites it with the repo copy
 ./deploy.sh --yes >/dev/null 2>&1
