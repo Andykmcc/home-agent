@@ -95,6 +95,7 @@ These run against the real NAS:
 bash tests/validate-config.sh     # compose + config sanity
 bash tests/test-set-secret.sh     # uses a throwaway .env
 bash tests/test-deploy-gates.sh   # safety gates; skips once the app exists
+bash tests/test-nas-safety.sh     # root never follows agent-planted links; skips once the app exists
 ```
 
 ## Old catalog app
