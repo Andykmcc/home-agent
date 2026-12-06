@@ -1,4 +1,4 @@
-# Hermes plus the extra CLIs the agent may use. GitHub Actions builds this and
+# Hermes plus the extra CLIs the agent may use (gh, Claude Code). GitHub Actions builds this and
 # pushes it to ghcr.io/andykmcc/home-agent:<image/TAG> (.github/workflows/image.yml).
 # To change the image, edit this file and bump image/TAG.
 #
@@ -21,6 +21,20 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends gh; \
     rm -rf /var/lib/apt/lists/*; \
     gh --version
+
+# Claude Code, pinned. Its login (.credentials.json) and settings (.claude.json)
+# go in CLAUDE_CONFIG_DIR, in the agent's home on the dataset, whatever HOME a
+# command runs with. npm 12 blocks install scripts, so this package (which fetches
+# its native binary that way) is allowed by name. The pinned version can't update
+# itself, so the updater is off; to upgrade, change the version here and bump image/TAG.
+ARG CLAUDE_CODE_VERSION=2.1.337
+RUN set -eux; \
+    npm install -g --prefix /usr/local --allow-scripts=@anthropic-ai/claude-code \
+      "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"; \
+    npm cache clean --force; \
+    claude --version
+ENV CLAUDE_CONFIG_DIR=/opt/data/home/.claude \
+    DISABLE_AUTOUPDATER=1
 
 # Git gets GitHub logins from gh. Root-owned, so the agent can't change it.
 COPY gitconfig /etc/gitconfig

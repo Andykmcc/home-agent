@@ -23,7 +23,7 @@ fi
 
 preflight
 
-container=$(nas "sudo docker ps --filter label=com.docker.compose.project=ix-$APP_NAME --format '{{.Names}}' | head -1")
+container=$(hermes_container)
 if [[ -z $container ]] || ! nas "sudo docker exec $container sh -c 'command -v gh'" >/dev/null 2>&1; then
   echo "Hermes isn't running an image with gh; run ./deploy.sh first" >&2
   exit 5

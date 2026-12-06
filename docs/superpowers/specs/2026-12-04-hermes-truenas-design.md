@@ -125,6 +125,11 @@ live in the agent's home on the dataset (`/opt/data/home`). Hermes strips
 is a `gh` login (`scripts/gh-login.sh`), not an `.env` secret. `deploy.sh`
 pulls the image first and stops (exit 7) if it isn't published.
 
+Claude Code (added 2026-12-06) is installed from npm at a pinned version with
+its auto-updater off. The image sets `CLAUDE_CONFIG_DIR=/opt/data/home/.claude`,
+so its login and settings land on the dataset whatever `HOME` a command runs
+with. `scripts/claude-login.sh` runs the interactive `claude auth login` there.
+
 ## Calls Claude made (check these)
 
 - Dataset name `primary-disk/hermes`, with Hermes data in a `data/` subfolder

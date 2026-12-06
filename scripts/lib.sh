@@ -15,6 +15,11 @@ REQUIRED_SECRETS=(OPENROUTER_API_KEY DISCORD_BOT_TOKEN DISCORD_ALLOWED_USERS)
 
 nas() { ssh -o BatchMode=yes -o ConnectTimeout=8 "$NAS_HOST" "$@"; }
 
+# Name of the running Hermes container, or empty if it isn't running.
+hermes_container() {
+  nas "sudo docker ps --filter label=com.docker.compose.project=ix-$APP_NAME --format '{{.Names}}' | head -1"
+}
+
 preflight() {
   nas true 2>/dev/null || { echo "cannot reach $NAS_HOST over SSH" >&2; exit 2; }
 }

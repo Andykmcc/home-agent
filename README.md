@@ -5,14 +5,14 @@
 | What | Where |
 |---|---|
 | App definition | [compose.yaml](compose.yaml) |
-| Container image (Hermes + `gh`) | [image/](image/), built by [.github/workflows/image.yml](.github/workflows/image.yml) into `ghcr.io/andykmcc/home-agent` |
+| Container image (Hermes + `gh` + Claude Code) | [image/](image/), built by [.github/workflows/image.yml](.github/workflows/image.yml) into `ghcr.io/andykmcc/home-agent` |
 | Hermes settings (model and so on) | [config.yaml](config.yaml) |
 | Secret names (no values) | [.env.example](.env.example) |
 | Deploy | [deploy.sh](deploy.sh) |
 | Set a secret | [scripts/set-secret.sh](scripts/set-secret.sh) |
 | Agent data on the NAS | `/mnt/primary-disk/hermes/data` (dataset `primary-disk/hermes`) |
 | Secrets on the NAS | `/mnt/primary-disk/hermes/data/.env` (mode 600, never in git) |
-| GitHub login and git settings on the NAS | `/mnt/primary-disk/hermes/data/home` (the agent's `~`; `gh` keeps its login in `~/.config/gh/hosts.yml`) |
+| Tool logins and settings on the NAS | `/mnt/primary-disk/hermes/data/home`, the agent's `~`: `gh` in `.config/gh/hosts.yml`, Claude Code in `.claude/` |
 
 Everything runs from this Mac over SSH to `andy@192.168.50.194`. To use another host, set `NAS_HOST`.
 
@@ -77,6 +77,15 @@ This creates the app (or updates it and restarts it) and prints its state and th
 
 `git clone https://github.com/you/private-repo` then works inside Hermes, because the image's `/etc/gitconfig` makes git get GitHub logins from `gh`.
 
+### 6. Claude Code (optional)
+
+```bash
+scripts/claude-login.sh             # Claude subscription
+scripts/claude-login.sh --console   # or an Anthropic Console account (API billing)
+```
+
+It opens `claude auth login` inside Hermes over SSH. Open the URL it prints, sign in, and paste the code back. The login is saved in `.claude/.credentials.json` in the agent's home on the dataset, so it survives restarts and upgrades. Rerun it to switch accounts.
+
 ## Day to day
 
 **Change model.** You can do it from the repo or from Discord:
@@ -107,6 +116,7 @@ ssh andy@192.168.50.194 'sudo docker logs -f $(sudo docker ps -q --filter label=
 - The only host folder it sees is `/mnt/primary-disk/hermes/data`. `home-share` and `media` are not mounted.
 - It runs as the TrueNAS `apps` user (568), with Linux capabilities dropped to the minimum the image needs.
 - On GitHub it can do whatever the token from `scripts/gh-login.sh` allows. It can also read that token, so keep the token's repos and permissions narrow.
+- It can use (and read) the Claude Code login from `scripts/claude-login.sh`, so its Claude Code use counts against that account.
 - No ports are published, because Discord traffic is outbound only.
 
 ## Tests
@@ -121,6 +131,7 @@ bash tests/test-nas-safety.sh     # root never follows agent-planted links; skip
 bash tests/test-image.sh          # builds image/ on the NAS and checks gh, git and the entrypoint
 bash tests/test-image-gate.sh     # deploy stops (exit 7) if the image isn't published
 bash tests/test-gh-login.sh       # token checks; live check once the gh image is deployed
+bash tests/test-claude-login.sh   # option and terminal checks (the sign-in itself is interactive)
 ```
 
 ## Old catalog app
