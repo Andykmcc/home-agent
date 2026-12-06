@@ -13,7 +13,8 @@ changed from here.
 ## Goals
 
 - Hermes runs as a TrueNAS custom app. It shows on the Apps page and starts on boot.
-- Models come from OpenRouter. The default is `anthropic/claude-sonnet-5.5`.
+- Models come from OpenRouter. The default is `google/gemini-4-hydrogen` (switched from
+  `anthropic/claude-sonnet-5.5` on 2026-12-04: similar non-coding scores, cheaper, faster).
   Switching models is a one-line change plus a redeploy, or `/model` in Discord.
 - Discord is the only interface, and only Andy's Discord user ID can use the bot.
 - Agent state lives on the `primary-disk` pool in its own dataset.

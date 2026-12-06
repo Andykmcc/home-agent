@@ -62,7 +62,7 @@ if compose is not None:
 if config is not None:
     print("PASS config.yaml parses as YAML")
     m = config.get("model") or {}
-    check("model.default is anthropic/claude-sonnet-5.5", m.get("default") == "anthropic/claude-sonnet-5.5")
+    check("model.default is google/gemini-4-hydrogen", m.get("default") == "google/gemini-4-hydrogen")
     check("model.provider is openrouter", m.get("provider") == "openrouter")
     check("terminal.backend is local", (config.get("terminal") or {}).get("backend") == "local")
     check("provider_routing.data_collection is deny", (config.get("provider_routing") or {}).get("data_collection") == "deny")

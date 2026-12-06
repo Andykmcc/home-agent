@@ -6,7 +6,7 @@
 # Or, in Discord: /model openrouter:<slug>  (add --global to persist it).
 model:
   provider: openrouter
-  default: anthropic/claude-sonnet-5.5
+  default: google/gemini-4-hydrogen
 
 # Shell commands run inside the Hermes container only.
 terminal:
