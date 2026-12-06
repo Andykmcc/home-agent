@@ -114,6 +114,17 @@ in Discord writes the change to the NAS config, and the next deploy flags it.
 **Old catalog app.** It stays stopped and untouched. It is deleted only after
 the new app works and Andy says yes.
 
+## Custom image (added 2026-12-06)
+
+The app runs `ghcr.io/andykmcc/home-agent:<image/TAG>`: the Hermes image plus
+`gh`, with an `/etc/gitconfig` that makes git get GitHub logins from `gh`.
+GitHub Actions builds it on pushes to `main` that change `image/`, and never
+overwrites a published tag. Tools live in the image; their config and logins
+live in the agent's home on the dataset (`/opt/data/home`). Hermes strips
+`GH_TOKEN`/`GITHUB_TOKEN` from every shell command it runs, so the GitHub token
+is a `gh` login (`scripts/gh-login.sh`), not an `.env` secret. `deploy.sh`
+pulls the image first and stops (exit 7) if it isn't published.
+
 ## Calls Claude made (check these)
 
 - Dataset name `primary-disk/hermes`, with Hermes data in a `data/` subfolder

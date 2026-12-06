@@ -2,7 +2,8 @@
 # Secrets are NOT here: Hermes reads them from /opt/data/.env on the NAS (see scripts/set-secret.sh).
 services:
   hermes:
-    image: nousresearch/hermes-agent:v0.23.6
+    # Hermes plus extra CLIs (gh), built from image/ by GitHub Actions. Keep the tag equal to image/TAG.
+    image: ghcr.io/andykmcc/home-agent:v0.23.6-1
     command: ["gateway", "run"]
     restart: unless-stopped
     # Starts as root so the image's s6 init can chown /opt/data, then drops every

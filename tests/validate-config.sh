@@ -24,6 +24,7 @@ tmp=$(nas mktemp -d)
 trap 'nas rm -rf "$tmp"' EXIT
 nas "cat > $tmp/compose.yaml" < compose.yaml
 nas "cat > $tmp/config.yaml" < config.yaml
+nas "cat > $tmp/TAG" < image/TAG
 
 # Remote structural checks; prints PASS/FAIL lines itself.
 out=$(nas "python3 -I - $tmp" <<'PY'
@@ -44,7 +45,8 @@ if compose is not None:
     svc = svc or {}
     check("compose has no ports", "ports" not in svc)
     check("compose has no env_file", "env_file" not in svc)
-    check("image is nousresearch/hermes-agent:v0.23.6", svc.get("image") == "nousresearch/hermes-agent:v0.23.6")
+    tag = open(f"{d}/TAG").read().strip()
+    check(f"image is ghcr.io/andykmcc/home-agent:{tag} (image/TAG)", svc.get("image") == f"ghcr.io/andykmcc/home-agent:{tag}")
     check("data dir mounted at /opt/data", any(
         str(v).startswith("/mnt/primary-disk/hermes/data:/opt/data") or
         (isinstance(v, dict) and v.get("source") == "/mnt/primary-disk/hermes/data" and v.get("target") == "/opt/data")

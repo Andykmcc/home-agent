@@ -3,7 +3,8 @@
 #   ./deploy.sh         # asks before overwriting config values changed on the NAS
 #   ./deploy.sh --yes   # overwrite without asking
 # Exit: 0 deployed and Discord connected, 2 NAS unreachable, 3 secrets missing,
-#       4 overwrite declined, 5 app or a chat platform not running, 6 unsafe file on NAS.
+#       4 overwrite declined, 5 app or a chat platform not running, 6 unsafe file on NAS,
+#       7 image not published (or the NAS can't pull it).
 set -euo pipefail
 cd "$(dirname "$0")"
 source scripts/lib.sh
@@ -20,6 +21,15 @@ json_field() { python3 -c 'import json,sys; v=json.load(sys.stdin)[sys.argv[1]];
 
 preflight
 say "NAS reachable ($NAS_HOST)"
+
+# 0. The image must be pullable before anything changes: GitHub Actions may still be building it.
+image=$(sed -nE 's/^[[:space:]]+image:[[:space:]]*//p' compose.yaml | head -1)
+if [[ ! $image =~ ^[a-z0-9./:_-]+$ ]] || ! nas "sudo docker pull -q $image" >/dev/null 2>&1; then
+  say "image $image is not published yet, or the NAS can't pull it"
+  echo "    check the 'image' workflow at https://github.com/Andykmcc/home-agent/actions, then rerun ./deploy.sh"
+  exit 7
+fi
+say "image $image available"
 
 # 1. Dataset and data dir (APP_DIR is root-owned, so these paths are ours)
 if nas "sudo zfs list -H -o name $DATASET" >/dev/null 2>&1; then

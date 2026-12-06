@@ -5,12 +5,14 @@
 | What | Where |
 |---|---|
 | App definition | [compose.yaml](compose.yaml) |
+| Container image (Hermes + `gh`) | [image/](image/), built by [.github/workflows/image.yml](.github/workflows/image.yml) into `ghcr.io/andykmcc/home-agent` |
 | Hermes settings (model and so on) | [config.yaml](config.yaml) |
 | Secret names (no values) | [.env.example](.env.example) |
 | Deploy | [deploy.sh](deploy.sh) |
 | Set a secret | [scripts/set-secret.sh](scripts/set-secret.sh) |
 | Agent data on the NAS | `/mnt/primary-disk/hermes/data` (dataset `primary-disk/hermes`) |
 | Secrets on the NAS | `/mnt/primary-disk/hermes/data/.env` (mode 600, never in git) |
+| GitHub login and git settings on the NAS | `/mnt/primary-disk/hermes/data/home` (the agent's `~`; `gh` keeps its login in `~/.config/gh/hosts.yml`) |
 
 Everything runs from this Mac over SSH to `andy@192.168.50.194`. To use another host, set `NAS_HOST`.
 
@@ -63,13 +65,32 @@ Values are sent over SSH stdin, so they never land in shell history, process lis
 
 This creates the app (or updates it and restarts it) and prints its state and the last 30 log lines. Message the bot in your channel; it answers without an @mention.
 
+### 5. GitHub access (optional)
+
+1. At <https://github.com/settings/personal-access-tokens/new>, create a fine-grained token with an expiry date. Under **Repository access** pick only the repos Hermes should work on, and give it **Contents**, **Pull requests** and **Issues** read and write.
+2. Log Hermes in:
+   ```bash
+   scripts/gh-login.sh
+   ```
+   The token is read with a hidden prompt and sent over SSH stdin. `gh` saves it in the agent's home on the dataset, so it survives restarts and upgrades. Rerun the script to rotate it.
+3. Tell Hermes in Discord which name and email to commit as (it runs `git config --global user.name …` and `user.email …`).
+
+`git clone https://github.com/you/private-repo` then works inside Hermes, because the image's `/etc/gitconfig` makes git get GitHub logins from `gh`.
+
 ## Day to day
 
 **Change model.** You can do it from the repo or from Discord:
 - In the repo: edit `model.default` in [config.yaml](config.yaml) to any slug from <https://openrouter.ai/models>, then run `./deploy.sh`.
 - In Discord: `/model openrouter:anthropic/claude-opus-5.5` switches the current chat only. Add `--global` to save it to the NAS config. The next `./deploy.sh` then shows the difference and asks before replacing it with the repo version, so copy the change into `config.yaml` if you want to keep it.
 
-**Upgrade Hermes.** Change the image tag in [compose.yaml](compose.yaml) (tags are listed at <https://hub.docker.com/r/nousresearch/hermes-agent/tags>), then run `./deploy.sh`.
+**Add a CLI, or upgrade Hermes.** The image is built by GitHub Actions on every push to `main` that changes `image/`.
+1. Edit [image/Dockerfile](image/Dockerfile) to add the tool. To upgrade Hermes instead, use a new version (from <https://hub.docker.com/r/nousresearch/hermes-agent/tags>) in [image/TAG](image/TAG).
+2. Bump [image/TAG](image/TAG): `v<hermes version>-<build>`, for example `v0.23.6-2`, or `v0.24.0-1` for a new Hermes. A tag that's already published is never overwritten, so the build fails if you forget.
+3. Put the same tag in the `image:` line of [compose.yaml](compose.yaml).
+4. Push to `main` and wait for the **image** workflow to finish.
+5. Run `./deploy.sh`. If the build isn't done yet, it stops with exit 7 before touching the app.
+
+Tool config and logins belong in the agent's home (`/opt/data/home`), not in the image.
 
 **Rotate a secret.** Run `scripts/set-secret.sh NAME`, then `./deploy.sh`.
 
@@ -85,6 +106,7 @@ ssh andy@192.168.50.194 'sudo docker logs -f $(sudo docker ps -q --filter label=
 - Shell commands run inside the container only.
 - The only host folder it sees is `/mnt/primary-disk/hermes/data`. `home-share` and `media` are not mounted.
 - It runs as the TrueNAS `apps` user (568), with Linux capabilities dropped to the minimum the image needs.
+- On GitHub it can do whatever the token from `scripts/gh-login.sh` allows. It can also read that token, so keep the token's repos and permissions narrow.
 - No ports are published, because Discord traffic is outbound only.
 
 ## Tests
@@ -96,6 +118,9 @@ bash tests/validate-config.sh     # compose + config sanity
 bash tests/test-set-secret.sh     # uses a throwaway .env
 bash tests/test-deploy-gates.sh   # safety gates; skips once the app exists
 bash tests/test-nas-safety.sh     # root never follows agent-planted links; skips once the app exists
+bash tests/test-image.sh          # builds image/ on the NAS and checks gh, git and the entrypoint
+bash tests/test-image-gate.sh     # deploy stops (exit 7) if the image isn't published
+bash tests/test-gh-login.sh       # token checks; live check once the gh image is deployed
 ```
 
 ## Old catalog app

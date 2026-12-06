@@ -1,0 +1,9 @@
+# System git config baked into the image (/etc/gitconfig). git asks gh for
+# github.com logins, the same thing `gh auth setup-git` would write.
+# Personal settings (user.name, user.email) go in ~/.gitconfig on the NAS.
+[credential "https://github.com"]
+	helper =
+	helper = !/usr/bin/gh auth git-credential
+[credential "https://gist.github.com"]
+	helper =
+	helper = !/usr/bin/gh auth git-credential
