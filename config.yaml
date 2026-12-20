@@ -6,7 +6,7 @@
 # Or, in Discord: /model openrouter:<slug>  (add --global to persist it).
 model:
   provider: openrouter
-  default: google/gemini-4-hydrogen
+  default: deepseek/deepseek-v4.1-flash-1214
 
 # Shell commands run inside the Hermes container only.
 terminal:
